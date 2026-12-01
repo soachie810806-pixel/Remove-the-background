@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>淨圖｜極簡去背・去浮水印</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #F7F7F5;
+      color: #18181B;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+
+    .checkerboard {
+      background-color: #FFFFFF;
+      background-image:
+        linear-gradient(45deg, #F1F1EE 25%, transparent 25%),
+        linear-gradient(-45deg, #F1F1EE 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #F1F1EE 75%),
+        linear-gradient(-45deg, transparent 75%, #F1F1EE 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    input[type="range"] {
+      height: 4px;
+      border-radius: 999px;
+      accent-color: #18181B;
+    }
+
+    canvas {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Minimal Header -->
+  <header class="sticky top-0 z-30 bg-[#F7F7F5]/90 backdrop-blur-md border-b border-zinc-200/80">
+    <div class="max-w-2xl mx-auto px-4 h-13 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <h1 class="text-base font-semibold tracking-tight text-zinc-900">淨圖</h1>
+        <div class="flex items-center bg-zinc-200/70 p-0.5 rounded-full">
+          <button id="tabBgMode" type="button" class="px-3.5 py-1 rounded-full text-xs font-medium transition-all">去背</button>
+          <button id="tabWmMode" type="button" class="px-3.5 py-1 rounded-full text-xs font-medium transition-all">去浮水印</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <label class="cursor-pointer px-3 py-1.5 rounded-full bg-white hover:bg-zinc-100 border border-zinc-200 text-xs font-medium text-zinc-700 flex items-center gap-1.5 transition-colors">
+          <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+          <span>上傳</span>
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+        </label>
+        <button id="downloadBtn" type="button" class="px-3.5 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium flex items-center gap-1.5 transition-colors">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>儲存 PNG</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-2xl w-full mx-auto flex flex-col px-4 py-3 gap-3">
+
+    <!-- Clean Canvas Stage -->
+    <div class="relative flex-1 min-h-[300px] sm:min-h-[390px] rounded-2xl border border-zinc-200 overflow-hidden flex items-center justify-center bg-white shadow-xs" id="canvasStage">
+      <div class="relative inline-flex items-center justify-center max-w-full max-h-full p-4">
+        <canvas id="mainCanvas" class="max-w-full max-h-[52vh] object-contain rounded-lg cursor-crosshair"></canvas>
+        <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none p-4"></canvas>
+      </div>
+
+      <!-- Minimal Corner Actions -->
+      <div class="absolute top-3 left-3 flex items-center gap-1 bg-white/90 backdrop-blur-xs border border-zinc-200 rounded-full p-1 shadow-xs">
+        <button id="undoBtn" type="button" class="p-1.5 rounded-full hover:bg-zinc-100 text-zinc-700 disabled:opacity-30" title="復原" aria-label="復原">
+          <i data-lucide="undo-2" class="w-4 h-4"></i>
+        </button>
+        <button id="resetBtn" type="button" class="p-1.5 rounded-full hover:bg-zinc-100 text-zinc-700" title="重設原圖" aria-label="重設原圖">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="absolute top-3 right-3 flex items-center gap-1 bg-white/90 backdrop-blur-xs border border-zinc-200 rounded-full p-1 shadow-xs">
+        <button id="compareBtn" type="button" class="px-2.5 py-1 rounded-full hover:bg-zinc-100 text-xs font-medium text-zinc-700 select-none" title="按住看原圖">
+          原圖
+        </button>
+        <button id="cycleBgBtn" type="button" class="p-1.5 rounded-full hover:bg-zinc-100 text-zinc-700" title="切換預覽底色" aria-label="切換預覽底色">
+          <i data-lucide="contrast" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Clean Bottom Tool Dock -->
+    <section id="panelBg" class="bg-white border border-zinc-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
+      <div class="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-bgtool="auto" class="bg-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>一鍵去背</span>
+          </button>
+          <button type="button" data-bgtool="magic" class="bg-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors">
+            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+            <span>點選背景</span>
+          </button>
+          <button type="button" data-bgtool="erase" class="bg-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors">
+            <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+            <span>擦除</span>
+          </button>
+          <button type="button" data-bgtool="restore" class="bg-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors">
+            <i data-lucide="paintbrush" class="w-3.5 h-3.5"></i>
+            <span>還原</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4 pt-1 border-t border-zinc-100">
+        <div class="flex items-center gap-2.5">
+          <span class="text-[11px] text-zinc-500 shrink-0">容許度</span>
+          <input id="tolSlider" type="range" min="5" max="100" value="32" class="w-full" />
+          <span id="tolVal" class="text-[11px] font-medium text-zinc-800 w-6 text-right">32</span>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <span class="text-[11px] text-zinc-500 shrink-0">筆刷</span>
+          <input id="brushSlider" type="range" min="6" max="80" value="24" class="w-full" />
+          <span id="brushVal" class="text-[11px] font-medium text-zinc-800 w-9 text-right">24px</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="panelWm" class="hidden bg-white border border-zinc-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-wmtool="inpaint" class="wm-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors">
+            <i data-lucide="highlighter" class="w-3.5 h-3.5"></i>
+            <span>塗抹消除</span>
+          </button>
+          <button type="button" data-wmtool="clone" class="wm-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors">
+            <i data-lucide="stamp" class="w-3.5 h-3.5"></i>
+            <span>仿製覆蓋</span>
+          </button>
+          <button id="clearMaskBtn" type="button" class="px-2.5 py-1.5 rounded-full text-xs text-zinc-500 hover:text-zinc-900">清除</button>
+        </div>
+
+        <button id="runInpaintBtn" type="button" class="px-4 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium flex items-center gap-1.5 transition-colors">
+          <i data-lucide="check" class="w-3.5 h-3.5"></i>
+          <span>執行去除</span>
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 pt-1 border-t border-zinc-100">
+        <div class="flex items-center gap-2.5 flex-1">
+          <span class="text-[11px] text-zinc-500 shrink-0">筆刷</span>
+          <input id="wmBrushSlider" type="range" min="6" max="60" value="20" class="w-full" />
+          <span id="wmBrushVal" class="text-[11px] font-medium text-zinc-800 w-9 text-right">20px</span>
+        </div>
+        <span id="wmGuideText" class="text-[11px] text-zinc-400 shrink-0">塗抹浮水印後點「執行去除」</span>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden bg-zinc-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg"></div>
+
+  <script>
+    (function () {
+      const mainCanvas = document.getElementById('mainCanvas');
+      const ctx = mainCanvas.getContext('2d', { willReadFrequently: true });
+      const overlayCanvas = document.getElementById('overlayCanvas');
+      const oCtx = overlayCanvas.getContext('2d', { willReadFrequently: true });
+
+      let originalImageData = null;
+      let undoStack = [];
+      let maskGrid = null;
+      let currentMode = 'bg';
+      let bgTool = 'magic';
+      let wmTool = 'inpaint';
+      let tolerance = 32;
+      let brushSize = 24;
+      let wmBrushSize = 20;
+      let stageBgIndex = 0;
+      const stageBgClasses = ['bg-white', 'checkerboard', 'bg-zinc-950', 'bg-[#FAF6F0]'];
+
+      let isDrawing = false;
+      let lastPt = null;
+      let cloneSource = null;
+      let cloneOffset = null;
+
+      function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.remove('hidden');
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => t.classList.add('hidden'), 2200);
+      }
+
+      function loadBuiltInSample() {
+        const w = 640, h = 480;
+        mainCanvas.width = w;
+        mainCanvas.height = h;
+        overlayCanvas.width = w;
+        overlayCanvas.height = h;
+
+        ctx.fillStyle = '#EAECEF';
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(0, 108, 125, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#D96B52';
+        roundRect(ctx, -120, -70, 240, 165, 28);
+        ctx.fill();
+
+        ctx.fillStyle = '#27272A';
+        roundRect(ctx, -70, -94, 90, 28, 10);
+        ctx.fill();
+
+        ctx.fillStyle = '#FAF6F0';
+        ctx.fillRect(-120, -25, 240, 85);
+
+        ctx.fillStyle = '#18181B';
+        ctx.beginPath();
+        ctx.arc(0, 18, 56, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#60A5FA';
+        ctx.beginPath();
+        ctx.arc(0, 18, 38, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.beginPath();
+        ctx.arc(-13, 4, 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#FBBF24';
+        ctx.beginPath();
+        ctx.arc(80, -48, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.font = '600 22px sans-serif';
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.35)';
+        ctx.fillText('SAMPLE WATERMARK', 355, 442);
+        ctx.fillText('2026 / 12 / 01', 40, 52);
+        ctx.restore();
+
+        originalImageData = ctx.getImageData(0, 0, w, h);
+        undoStack = [];
+        maskGrid = new Uint8Array(w * h);
+        clearOverlay();
+        updateUndoBtn();
+      }
+
+      function roundRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      function loadImageFromFile(file) {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1100;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            mainCanvas.width = w;
+            mainCanvas.height = h;
+            overlayCanvas.width = w;
+            overlayCanvas.height = h;
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            originalImageData = ctx.getImageData(0, 0, w, h);
+            undoStack = [];
+            maskGrid = new Uint8Array(w * h);
+            clearOverlay();
+            updateUndoBtn();
+            showToast('圖片已載入');
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function pushUndo() {
+        if (undoStack.length >= 15) undoStack.shift();
+        undoStack.push(ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height));
+        updateUndoBtn();
+      }
+
+      function updateUndoBtn() {
+        document.getElementById('undoBtn').disabled = undoStack.length === 0;
+      }
+
+      function clearOverlay() {
+        oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+        if (maskGrid) maskGrid.fill(0);
+      }
+
+      function getCanvasPoint(clientX, clientY) {
+        const rect = mainCanvas.getBoundingClientRect();
+        const scaleX = mainCanvas.width / rect.width;
+        const scaleY = mainCanvas.height / rect.height;
+        return {
+          x: Math.max(0, Math.min(mainCanvas.width - 1, Math.round((clientX - rect.left) * scaleX))),
+          y: Math.max(0, Math.min(mainCanvas.height - 1, Math.round((clientY - rect.top) * scaleY)))
+        };
+      }
+
+      function floodRemove(seeds, tol) {
+        const w = mainCanvas.width, h = mainCanvas.height;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const visited = new Uint8Array(w * h);
+        const tolSq = tol * tol * 3;
+        const stack = [];
+
+        seeds.forEach(([sx, sy]) => {
+          const idx = sy * w + sx;
+          if (data[idx * 4 + 3] > 0) {
+            stack.push([sx, sy, data[idx * 4], data[idx * 4 + 1], data[idx * 4 + 2]]);
+          }
+        });
+
+        while (stack.length > 0) {
+          const [x, y, sr, sg, sb] = stack.pop();
+          const pIdx = y * w + x;
+          if (visited[pIdx]) continue;
+          visited[pIdx] = 1;
+
+          const off = pIdx * 4;
+          if (data[off + 3] === 0) continue;
+
+          const dr = data[off] - sr;
+          const dg = data[off + 1] - sg;
+          const db = data[off + 2] - sb;
+          const distSq = dr * dr + dg * dg + db * db;
+
+          if (distSq <= tolSq) {
+            if (distSq > tolSq * 0.68) {
+              const ratio = (distSq - tolSq * 0.68) / (tolSq * 0.32);
+              data[off + 3] = Math.round(data[off + 3] * ratio * 0.6);
+            } else {
+              data[off + 3] = 0;
+            }
+            if (x > 0) stack.push([x - 1, y, sr, sg, sb]);
+            if (x < w - 1) stack.push([x + 1, y, sr, sg, sb]);
+            if (y > 0) stack.push([x, y - 1, sr, sg, sb]);
+            if (y < h - 1) stack.push([x, y + 1, sr, sg, sb]);
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      function autoRemoveBackground() {
+        pushUndo();
+        const w = mainCanvas.width, h = mainCanvas.height;
+        const seeds = [];
+        for (let x = 0; x < w; x += Math.max(1, Math.floor(w / 12))) seeds.push([x, 0], [x, h - 1]);
+        for (let y = 0; y < h; y += Math.max(1, Math.floor(h / 12))) seeds.push([0, y], [w - 1, y]);
+        floodRemove(seeds, tolerance);
+        showToast('已完成去背');
+      }
+
+      function applyBgBrush(pt, prev) {
+        const r = Math.max(2, Math.round(brushSize / 2));
+        const w = mainCanvas.width, h = mainCanvas.height;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const orig = originalImageData.data;
+
+        const steps = prev ? Math.max(1, Math.ceil(Math.hypot(pt.x - prev.x, pt.y - prev.y) / (r * 0.4))) : 1;
+        for (let s = 0; s <= steps; s++) {
+          const cx = prev ? Math.round(prev.x + ((pt.x - prev.x) * s) / steps) : pt.x;
+          const cy = prev ? Math.round(prev.y + ((pt.y - prev.y) * s) / steps) : pt.y;
+
+          for (let dy = -r; dy <= r; dy++) {
+            const ny = cy + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -r; dx <= r; dx++) {
+              const nx = cx + dx;
+              if (nx < 0 || nx >= w) continue;
+              if (dx * dx + dy * dy <= r * r) {
+                const off = (ny * w + nx) * 4;
+                if (bgTool === 'erase') {
+                  data[off + 3] = 0;
+                } else if (bgTool === 'restore') {
+                  data[off] = orig[off];
+                  data[off + 1] = orig[off + 1];
+                  data[off + 2] = orig[off + 2];
+                  data[off + 3] = orig[off + 3];
+                }
+              }
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      function paintWatermarkMask(pt, prev) {
+        const r = Math.max(2, Math.round(wmBrushSize / 2));
+        const w = mainCanvas.width, h = mainCanvas.height;
+        oCtx.fillStyle = 'rgba(239, 68, 68, 0.45)';
+        const steps = prev ? Math.max(1, Math.ceil(Math.hypot(pt.x - prev.x, pt.y - prev.y) / (r * 0.35))) : 1;
+
+        for (let s = 0; s <= steps; s++) {
+          const cx = prev ? Math.round(prev.x + ((pt.x - prev.x) * s) / steps) : pt.x;
+          const cy = prev ? Math.round(prev.y + ((pt.y - prev.y) * s) / steps) : pt.y;
+          oCtx.beginPath();
+          oCtx.arc(cx, cy, r, 0, Math.PI * 2);
+          oCtx.fill();
+
+          for (let dy = -r; dy <= r; dy++) {
+            const ny = cy + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -r; dx <= r; dx++) {
+              const nx = cx + dx;
+              if (nx < 0 || nx >= w) continue;
+              if (dx * dx + dy * dy <= r * r) maskGrid[ny * w + nx] = 1;
+            }
+          }
+        }
+      }
+
+      function runWatermarkInpaint() {
+        const w = mainCanvas.width, h = mainCanvas.height;
+        let maskedIndices = [];
+        for (let i = 0; i < maskGrid.length; i++) if (maskGrid[i] === 1) maskedIndices.push(i);
+        if (maskedIndices.length === 0) {
+          showToast('請先塗抹要消除的浮水印');
+          return;
+        }
+
+        pushUndo();
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const unknown = new Uint8Array(maskGrid);
+        let remaining = maskedIndices.slice();
+
+        let safety = 0;
+        while (remaining.length > 0 && safety < 250) {
+          safety++;
+          const nextRemaining = [];
+          const updates = [];
+
+          for (let k = 0; k < remaining.length; k++) {
+            const idx = remaining[k];
+            const x = idx % w;
+            const y = (idx - x) / w;
+            let rSum = 0, gSum = 0, bSum = 0, aSum = 0, wSum = 0;
+            for (let dy = -2; dy <= 2; dy++) {
+              const ny = y + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -2; dx <= 2; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                const nx = x + dx;
+                if (nx < 0 || nx >= w) continue;
+                const nIdx = ny * w + nx;
+                if (unknown[nIdx] === 0) {
+                  const weight = 1 / (dx * dx + dy * dy);
+                  const off = nIdx * 4;
+                  rSum += data[off] * weight;
+                  gSum += data[off + 1] * weight;
+                  bSum += data[off + 2] * weight;
+                  aSum += data[off + 3] * weight;
+                  wSum += weight;
+                }
+              }
+            }
+            if (wSum > 0) updates.push([idx, rSum / wSum, gSum / wSum, bSum / wSum, aSum / wSum]);
+            else nextRemaining.push(idx);
+          }
+
+          for (let u = 0; u < updates.length; u++) {
+            const [idx, r, g, b, a] = updates[u];
+            const off = idx * 4;
+            data[off] = Math.round(r);
+            data[off + 1] = Math.round(g);
+            data[off + 2] = Math.round(b);
+            data[off + 3] = Math.round(a);
+            unknown[idx] = 0;
+          }
+          if (updates.length === 0) break;
+          remaining = nextRemaining;
+        }
+
+        const copy = new Uint8ClampedArray(data);
+        for (let p = 0; p < 3; p++) {
+          for (let k = 0; k < maskedIndices.length; k++) {
+            const idx = maskedIndices[k];
+            const x = idx % w;
+            const y = (idx - x) / w;
+            let rS = 0, gS = 0, bS = 0, cnt = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = y + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = x + dx;
+                if (nx < 0 || nx >= w) continue;
+                const off = (ny * w + nx) * 4;
+                rS += copy[off];
+                gS += copy[off + 1];
+                bS += copy[off + 2];
+                cnt++;
+              }
+            }
+            const off = idx * 4;
+            data[off] = Math.round(rS / cnt);
+            data[off + 1] = Math.round(gS / cnt);
+            data[off + 2] = Math.round(bS / cnt);
+          }
+          copy.set(data);
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        clearOverlay();
+        showToast('浮水印已消除');
+      }
+
+      function applyCloneBrush(pt, prev) {
+        if (!cloneOffset) return;
+        const r = Math.max(2, Math.round(wmBrushSize / 2));
+        const w = mainCanvas.width, h = mainCanvas.height;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const snap = undoStack[undoStack.length - 1]?.data || originalImageData.data;
+
+        const steps = prev ? Math.max(1, Math.ceil(Math.hypot(pt.x - prev.x, pt.y - prev.y) / (r * 0.4))) : 1;
+        for (let s = 0; s <= steps; s++) {
+          const cx = prev ? Math.round(prev.x + ((pt.x - prev.x) * s) / steps) : pt.x;
+          const cy = prev ? Math.round(prev.y + ((pt.y - prev.y) * s) / steps) : pt.y;
+          for (let dy = -r; dy <= r; dy++) {
+            const ny = cy + dy;
+            const sy = ny + cloneOffset.y;
+            if (ny < 0 || ny >= h || sy < 0 || sy >= h) continue;
+            for (let dx = -r; dx <= r; dx++) {
+              const nx = cx + dx;
+              const sx = nx + cloneOffset.x;
+              if (nx < 0 || nx >= w || sx < 0 || sx >= w) continue;
+              if (dx * dx + dy * dy <= r * r) {
+                const dstOff = (ny * w + nx) * 4;
+                const srcOff = (sy * w + sx) * 4;
+                data[dstOff] = snap[srcOff];
+                data[dstOff + 1] = snap[srcOff + 1];
+                data[dstOff + 2] = snap[srcOff + 2];
+                data[dstOff + 3] = snap[srcOff + 3];
+              }
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      function handlePointerDown(e) {
+        const pt = getCanvasPoint(e.clientX, e.clientY);
+        if (currentMode === 'bg') {
+          if (bgTool === 'magic') {
+            pushUndo();
+            floodRemove([[pt.x, pt.y]], tolerance);
+            return;
+          }
+          if (bgTool === 'erase' || bgTool === 'restore') {
+            pushUndo();
+            isDrawing = true;
+            lastPt = pt;
+            applyBgBrush(pt, null);
+          }
+        } else {
+          if (wmTool === 'inpaint') {
+            isDrawing = true;
+            lastPt = pt;
+            paintWatermarkMask(pt, null);
+          } else if (wmTool === 'clone') {
+            if (!cloneSource) {
+              cloneSource = pt;
+              oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+              oCtx.strokeStyle = '#18181B';
+              oCtx.lineWidth = 2;
+              oCtx.beginPath();
+              oCtx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
+              oCtx.stroke();
+              showToast('已設定取樣點，請塗抹浮水印');
+              return;
+            }
+            pushUndo();
+            cloneOffset = { x: cloneSource.x - pt.x, y: cloneSource.y - pt.y };
+            isDrawing = true;
+            lastPt = pt;
+            applyCloneBrush(pt, null);
+          }
+        }
+      }
+
+      function handlePointerMove(e) {
+        if (!isDrawing) return;
+        const pt = getCanvasPoint(e.clientX, e.clientY);
+        if (currentMode === 'bg' && (bgTool === 'erase' || bgTool === 'restore')) applyBgBrush(pt, lastPt);
+        else if (currentMode === 'wm') {
+          if (wmTool === 'inpaint') paintWatermarkMask(pt, lastPt);
+          else if (wmTool === 'clone') applyCloneBrush(pt, lastPt);
+        }
+        lastPt = pt;
+      }
+
+      function handlePointerUp() {
+        isDrawing = false;
+        lastPt = null;
+      }
+
+      mainCanvas.addEventListener('pointerdown', handlePointerDown);
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerUp);
+
+      function renderUIState() {
+        const tabBg = document.getElementById('tabBgMode');
+        const tabWm = document.getElementById('tabWmMode');
+        const panelBg = document.getElementById('panelBg');
+        const panelWm = document.getElementById('panelWm');
+
+        if (currentMode === 'bg') {
+          tabBg.className = 'px-3.5 py-1 rounded-full text-xs font-medium bg-white text-zinc-900 shadow-xs transition-all';
+          tabWm.className = 'px-3.5 py-1 rounded-full text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-all';
+          panelBg.classList.remove('hidden');
+          panelWm.classList.add('hidden');
+        } else {
+          tabWm.className = 'px-3.5 py-1 rounded-full text-xs font-medium bg-white text-zinc-900 shadow-xs transition-all';
+          tabBg.className = 'px-3.5 py-1 rounded-full text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-all';
+          panelWm.classList.remove('hidden');
+          panelBg.classList.add('hidden');
+        }
+
+        document.querySelectorAll('.bg-tool-btn').forEach(btn => {
+          const active = btn.dataset.bgtool === bgTool;
+          btn.className = active
+            ? 'bg-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap bg-zinc-900 text-white'
+            : 'bg-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap bg-zinc-100 text-zinc-600 hover:bg-zinc-200';
+        });
+
+        document.querySelectorAll('.wm-tool-btn').forEach(btn => {
+          const active = btn.dataset.wmtool === wmTool;
+          btn.className = active
+            ? 'wm-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 bg-zinc-900 text-white'
+            : 'wm-tool-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 bg-zinc-100 text-zinc-600 hover:bg-zinc-200';
+        });
+
+        document.getElementById('runInpaintBtn').classList.toggle('hidden', wmTool !== 'inpaint');
+        document.getElementById('clearMaskBtn').textContent = wmTool === 'inpaint' ? '清除' : '重設取樣';
+        document.getElementById('wmGuideText').textContent = wmTool === 'inpaint'
+          ? '塗抹浮水印後點「執行去除」'
+          : '先點乾淨處取樣，再塗抹覆蓋';
+      }
+
+      document.getElementById('tabBgMode').addEventListener('click', () => {
+        currentMode = 'bg';
+        clearOverlay();
+        renderUIState();
+      });
+
+      document.getElementById('tabWmMode').addEventListener('click', () => {
+        currentMode = 'wm';
+        renderUIState();
+      });
+
+      document.querySelectorAll('.bg-tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const t = btn.dataset.bgtool;
+          if (t === 'auto') { autoRemoveBackground(); return; }
+          bgTool = t;
+          renderUIState();
+        });
+      });
+
+      document.querySelectorAll('.wm-tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          wmTool = btn.dataset.wmtool;
+          cloneSource = null;
+          clearOverlay();
+          renderUIState();
+        });
+      });
+
+      document.getElementById('tolSlider').addEventListener('input', (e) => {
+        tolerance = Number(e.target.value);
+        document.getElementById('tolVal').textContent = tolerance;
+      });
+
+      document.getElementById('brushSlider').addEventListener('input', (e) => {
+        brushSize = Number(e.target.value);
+        document.getElementById('brushVal').textContent = `${brushSize}px`;
+      });
+
+      document.getElementById('wmBrushSlider').addEventListener('input', (e) => {
+        wmBrushSize = Number(e.target.value);
+        document.getElementById('wmBrushVal').textContent = `${wmBrushSize}px`;
+      });
+
+      document.getElementById('runInpaintBtn').addEventListener('click', runWatermarkInpaint);
+      document.getElementById('clearMaskBtn').addEventListener('click', () => {
+        cloneSource = null;
+        clearOverlay();
+        renderUIState();
+      });
+
+      document.getElementById('undoBtn').addEventListener('click', () => {
+        if (undoStack.length === 0) return;
+        ctx.putImageData(undoStack.pop(), 0, 0);
+        updateUndoBtn();
+      });
+
+      document.getElementById('resetBtn').addEventListener('click', () => {
+        if (!originalImageData) return;
+        pushUndo();
+        ctx.putImageData(originalImageData, 0, 0);
+        clearOverlay();
+        cloneSource = null;
+        showToast('已重設');
+      });
+
+      let beforeCompareSnapshot = null;
+      const compareBtn = document.getElementById('compareBtn');
+      function showOriginal() {
+        if (!originalImageData) return;
+        beforeCompareSnapshot = ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
+        ctx.putImageData(originalImageData, 0, 0);
+      }
+      function hideOriginal() {
+        if (beforeCompareSnapshot) {
+          ctx.putImageData(beforeCompareSnapshot, 0, 0);
+          beforeCompareSnapshot = null;
+        }
+      }
+      compareBtn.addEventListener('pointerdown', showOriginal);
+      window.addEventListener('pointerup', hideOriginal);
+      compareBtn.addEventListener('pointerleave', hideOriginal);
+
+      document.getElementById('cycleBgBtn').addEventListener('click', () => {
+        const stage = document.getElementById('canvasStage');
+        stage.classList.remove(stageBgClasses[stageBgIndex]);
+        stageBgIndex = (stageBgIndex + 1) % stageBgClasses.length;
+        stage.classList.add(stageBgClasses[stageBgIndex]);
+      });
+
+      document.getElementById('fileInput').addEventListener('change', (e) => {
+        const f = e.target.files[0];
+        if (f) loadImageFromFile(f);
+        e.target.value = '';
+      });
+
+      document.getElementById('downloadBtn').addEventListener('click', () => {
+        const url = mainCanvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `edited_${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('已下載 PNG');
+      });
+
+      loadBuiltInSample();
+      renderUIState();
+      if (window.lucide) window.lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
